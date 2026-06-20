@@ -791,6 +791,22 @@ context "Renames directory traversal" do
     assert !res, "rename did not abort with nil rename"
   end
 
+  test "delete_file cannot escape the repo via directory traversal" do
+    require 'tmpdir'
+    outside  = Dir.mktmpdir('outside')
+    sentinel = ::File.join(outside, 'SENTINEL.txt')
+    ::File.write(sentinel, 'do-not-delete')
+    begin
+      depth = @path.split('/').size + 2
+      evil  = ('../' * depth) + sentinel.sub(%r{^/}, '')
+      @wiki.delete_file(evil, commit_details) rescue nil
+      assert ::File.exist?(sentinel),
+        "delete_file with a ../ path deleted a file outside the repo"
+    ensure
+      FileUtils.rm_rf(outside)
+    end
+  end
+
   test "rename page no-act" do
     # Make sure renames don't do anything if the name is the same.
     # B.md => B.md
