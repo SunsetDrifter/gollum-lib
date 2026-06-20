@@ -407,7 +407,10 @@ module Gollum
     # Returns the String SHA1 of the newly written version, or the
     # Gollum::Committer instance if this is part of a batch update.
     def delete_file(path, commit)
-      fullpath     = ::File.join([page_file_dir, path].compact)
+      # Canonicalize the path so it cannot escape the repo (or page_file_dir)
+      # via directory traversal. Gollum::File.canonical_path roots the path at
+      # '/', collapses '..' segments, and forces it under page_file_dir if set.
+      fullpath     = Gollum::File.canonical_path(path, page_file_dir: page_file_dir)
       multi_commit = !!commit[:committer]
       committer    = multi_commit ? commit[:committer] : Committer.new(self, commit)
 
