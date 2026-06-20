@@ -139,7 +139,10 @@ module Gollum
 
       if !@wiki.repo.bare && @blob.is_symlink
         new_path = @blob.symlink_target(::File.join(@wiki.repo.path, '..', self.path))
-        return IO.read(new_path) if new_path
+        # Only follow symlinks that resolve inside the repository working tree.
+        # A symlink whose target escapes the repo would otherwise allow reading
+        # arbitrary files on the host (path traversal / arbitrary file read).
+        return IO.read(new_path) if new_path && path_within_repo?(new_path)
       end
 
       @blob.data
@@ -170,6 +173,21 @@ module Gollum
 
     private
 
+    # Returns true if `candidate` resolves to a location inside the repository
+    # working tree. Used to ensure symlinks committed into the wiki cannot be
+    # followed to files outside the repo (path traversal / arbitrary file read).
+    #
+    # Resolves both `..` segments and symlinks via File.realpath, so a symlink
+    # chain that ultimately escapes the working tree is rejected. A non-existent
+    # or unresolvable path is treated as outside (fail closed).
+    def path_within_repo?(candidate)
+      root = ::File.realpath(::File.join(@wiki.repo.path, '..'))
+      real = ::File.realpath(candidate.to_s)
+      real == root || real.start_with?(root + ::File::SEPARATOR)
+    rescue Errno::ENOENT, Errno::ELOOP, Errno::ENAMETOOLONG, ArgumentError
+      false
+    end
+
     # Return the file path to this file on disk, if available.
     #
     # Returns nil if the file isn't available on disk. This can occur if the
@@ -190,6 +208,9 @@ module Gollum
       else
         @on_disk_path = pathname.to_path
       end
+      # Reject any reference that escapes the repo working tree (e.g. via a
+      # symlink whose target climbs out with `../` or points at an absolute path).
+      return false unless path_within_repo?(@on_disk_path)
       @on_disk = true
     end
 
